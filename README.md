@@ -27,7 +27,7 @@ vLLM serve (TP2, W4A16/Marlin, 256k, prefix caching)
 Requirements: 2x RTX 3090 (24GB), NVIDIA driver ≥ 580, Docker + nvidia-container-toolkit.
 
 ```bash
-./qcn    # downloads weights (~22 GB) if missing, creates litellm/.env
+./qcn    # downloads weights (~20 GB) if missing, creates litellm/.env
                   # (prompts for master key / UI credentials), starts the stack,
                   # waits for vLLM to be healthy, prints connection details
 ```
@@ -191,6 +191,7 @@ generation 75.5 t/s (c1) / ~72 t/s (c8). Verdicts baked into the flags:
 | Serving choice        | Effect (2x 3090)                              |
 | --------------------- | --------------------------------------------- |
 | **W4A16 default**     | +13% gen c1 vs NVFP4, quality parity (H)      |
+| **DFlash2 opt-in** (`--dflash`) | +42% gen c1 at 128k ctx (I)  |
 | **MTP off**           | −48% single-stream on Ampere                  |
 | **prefix caching on** | 8x faster TTFR on cached context, no gen penalty |
 | **`--max-num-batched-tokens 16384`** | prefill +2–3%, gen flat          |
