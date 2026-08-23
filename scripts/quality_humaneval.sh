@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Humaneval A/B (fence-fixed custom task) against the CURRENTLY served model.
-# Usage: ./quality_humaneval.sh <label>    (label = w4a16 | nvfp4)
+# Usage: ./scripts/quality_humaneval.sh <label>    (label = w4a16 | nvfp4)
 set -u
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/.."
 LABEL=$1
 OUT=bench/H_w4a16_autoround/quality_${LABEL}_humaneval_fixed
 mkdir -p "$OUT"

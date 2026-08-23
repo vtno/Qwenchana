@@ -2,9 +2,9 @@
 # Full quality A/B batch: w4a16 humaneval -> swap -> nvfp4 gsm8k+humaneval -> swap back.
 # Run detached; final marker QUALITY-AB-DONE (or ABORT-*).
 set -u
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/.."
 echo "[1/5] w4a16 humaneval_fixed $(date -u +%T)"
-./quality_humaneval.sh w4a16 || true
+./scripts/quality_humaneval.sh w4a16 || true
 
 echo "[2/5] swap to nvfp4 $(date -u +%T)"
 if ! ./swap_model.sh nvfp4; then echo "ABORT-nvfp4-down"; exit 1; fi
