@@ -13,7 +13,24 @@
           "name": "Qwen3.8 27B",
           "reasoning": true,
           "interleaved": "reasoning_content",
-          "limit": { "context": 262144, "output": 65536 }
+          "limit": { "context": 262144, "output": 65536 },
+          "variants": {
+            "low": {
+              "chat_template_kwargs": {
+                "reasoning_effort": "low"
+              }
+            },
+            "medium": {
+              "chat_template_kwargs": {
+                "reasoning_effort": "medium"
+              }
+            },
+            "xhigh": {
+              "chat_template_kwargs": {
+                "reasoning_effort": "xhigh"
+              }
+            }
+          }
         }
       }
     }
