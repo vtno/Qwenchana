@@ -1,0 +1,43 @@
+From 4f026c4fd5ea3206c9f78bc605116215b6491b61 Mon Sep 17 00:00:00 2001
+From: thamtech <contact@thamtech.co>
+Date: Sun, 23 Aug 2026 20:09:05 +0000
+Subject: [PATCH] anthropic: map high/max reasoning effort to xhigh for Qwen3.8
+
+Qwen3.8-27B's chat template only accepts reasoning_effort in
+(xhigh, medium, low). Claude Code (Anthropic Messages API) can send
+output_config.effort of high/xhigh/max for the main (sonnet-class)
+model, which vLLM's /v1/messages passed verbatim to the template,
+raising 'Unexpected reasoning effort high' and surfacing as a 500.
+
+Map the full Anthropic scale onto the template's three levels:
+  low -> low, medium -> medium, high/xhigh/max -> xhigh
+Applied in the anthropic serving handler only, so the OpenAI
+/v1/chat/completions path (and its chat_template_kwargs entries) is
+unaffected.
+
+Verified on vLLM 0.27.1, 2x RTX 3090, TP2.
+---
+ entrypoints/anthropic/serving.py | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/entrypoints/anthropic/serving.py b/entrypoints/anthropic/serving.py
+index 7c3b059..3555cbc 100644
+--- a/entrypoints/anthropic/serving.py
++++ b/entrypoints/anthropic/serving.py
+@@ -511,7 +511,12 @@ class AnthropicServingMessages(OpenAIServingChat):
+                 ),
+             )
+         if output_config and output_config.effort is not None:
+-            req.reasoning_effort = output_config.effort
++            # Qwen3.8's chat template only understands low/medium/xhigh, so
++            # map the full Anthropic scale onto it (high and up -> xhigh).
++            effort = output_config.effort
++            if effort in ("high", "max"):
++                effort = "xhigh"
++            req.reasoning_effort = effort
+ 
+     @classmethod
+     def _handle_streaming_options(
+-- 
+2.43.0
+

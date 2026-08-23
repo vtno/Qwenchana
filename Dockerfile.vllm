@@ -18,6 +18,7 @@ ENV VLLM_NVFP4_GEMM_BACKEND=marlin \
 
 COPY patches/vllm-0.27.1-humming-utils-52434.patch /tmp/humming.patch
 COPY patches/vllm-0.27.1-dflash2-52816-backport.patch /tmp/dflash2.patch
+COPY patches/vllm-0.27.1-anthropic-effort-map.patch /tmp/anthropic-effort.patch
 
 # cd instead of `git apply --directory`: absolute prefixes are rejected as
 # "invalid path" by git 2.34.
@@ -30,4 +31,6 @@ RUN SP=$(python3 -c 'import site; print(site.getsitepackages()[0])') \
     && cd vllm \
     && git apply --check /tmp/dflash2.patch \
     && git apply /tmp/dflash2.patch \
-    && rm /tmp/humming.patch /tmp/dflash2.patch
+    && git apply --check /tmp/anthropic-effort.patch \
+    && git apply /tmp/anthropic-effort.patch \
+    && rm /tmp/humming.patch /tmp/dflash2.patch /tmp/anthropic-effort.patch
