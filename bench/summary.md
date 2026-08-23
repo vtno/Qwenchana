@@ -120,14 +120,15 @@ effect, prefill t/s identical; irrelevant for this single-user box).
 W4A16). No degradation -> W4A16 ADOPTED AS DEFAULT (2026-08-22).**
 Rollback to NVFP4 anytime: `./swap_model.sh nvfp4` (auto-rolls back on failure).
 
-## 2026-08-23: DFlash2 speculative decoding tried, REJECTED
+## 2026-08-23: DFlash2 speculative decoding — adopted as OPT-IN
 vLLM PR #52816 (DFlash2) backported onto 0.27.1 from syv-ai/qwen38-27b-rtx3090,
-z-lab drafter requantized to W4A16. Boots and serves losslessly after fitting
-work (fp8 KV, capture cap <=64, 192k ctx, util 0.88), but c1 decode drops
-75.5 -> 53.7 t/s (-29%): on Ampere the 8-token verify through Marlin +
-PIECEWISE graphs costs ~3x per step while acceptance is only 2.23 tok/step.
-Full data + retry notes: I_dflash/. Stack reverted; baseline re-verified at
-76.5 t/s. Patch stays baked in the image (inert without the serve flag).
+syvai W4A16 drafter. Three rounds: (1) fp8 KV + FlashInfer = PIECEWISE-eager
+verify, c1 53.7 t/s (−29%); (2) FLASH_ATTN + bf16 KV unlocks FULL graph
+capture → 107 t/s c1 (+42%), 128k ctx, c4 +18%, stable through full sweep;
+(3) fp8 + FLASH_ATTN impossible on SM86 (needs FA3/FA4), so 262k + DFlash2
+cannot coexist here. Decision: **baseline stays default (262k @ ~76 t/s);
+DFlash2 ships as opt-in** (`./qcn --dflash` / compose.dflash.yml, 128k ctx
+@ ~107 t/s c1). Lossless — no quality change. Full data: I_dflash/.
 
 ## Evidence
 See per-experiment dirs: A_baseline/ B_mtp_on/ C_prefix_cache/ D_humming_kernel/

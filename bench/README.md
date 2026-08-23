@@ -56,13 +56,16 @@
       - OPEN: accuracy pass (gsm8k/mt-bench) before adopting as documented default -> DONE same day:
         gsm8k 0.5625 vs 0.5781 (noise), humaneval 0.7344 vs 0.6875 (+4.7pt) - no degradation, ADOPTED
         (label qwen3.8-27b-w4a16; quality A/B in H_w4a16_autoround/, incl humaneval harness fixes)
-- [x] I: DFlash2 spec decode (vLLM PR #52816 backport onto 0.27.1) -> REJECTED (I_dflash/)
-      - c1 53.7 vs 75.5 (-29%), c8/c16 -10..11%: 8-token verify ~3x step cost on Marlin+PIECEWISE,
-        acceptance only 2.23 tok/step here vs ~3.1-3.3 on syv-ai's tuned single-GPU stack;
-      - needed: fp8 KV + capture cap <=64 + 192k ctx + util 0.88 to fit drafter on 24 GB cards
-      - patch kept baked in image (inert without --speculative-config); retry notes in I_dflash/README.md
+- [x] I: DFlash2 spec decode (vLLM PR #52816 backport onto 0.27.1) ->
+      shipped as OPT-IN profile `./qcn --dflash` (128k @ +42% c1); baseline stays default (I_dflash/)
+      - round 1 (fp8+FlashInfer=PIECEWISE): 53.7 c1 (-29%) -> round 2 (FLASH_ATTN+bf16 unlocks
+        FULL graphs): 107 c1 (+42%), 128k ctx, full sweep stable -> round 3: fp8+FLASH_ATTN
+        impossible on SM86, so 262k+dflash can't coexist; baseline kept as default
+      - needs: bf16 KV + FLASH_ATTN + capture cap <=64 + 128k ctx + util 0.88 + W4A16 drafter
+      - patch baked in image (inert without the serve flag); full record + retry notes in I_dflash/README.md
 
-## Final config (baked into serve.sh, live since 2026-08-19 ~21:45)
+## Final config (baked into serve.sh, live since 2026-08-19 ~21:45; model target switched to
+W4A16 2026-08-23 — flags unchanged)
   --tensor-parallel-size 2 --max-model-len 262144 --reasoning-parser qwen3
   --enable-prefix-caching --max-num-batched-tokens 16384
   Env: VLLM_NVFP4_GEMM_BACKEND=marlin (override with VLLM_NVFP4_GEMM_BACKEND=humming)
