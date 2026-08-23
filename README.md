@@ -153,6 +153,13 @@ vs the 262k/~75 t/s default. Lossless — same output distribution, quality unch
 Measured on this stack: [`bench/I_dflash/`](https://github.com/vtno/Qwenchana/tree/main/bench).
 
 ```bash
+./qcn --dflash    # downloads the drafter (~1.2 GB) on first run, starts the stack
+./qcn             # back to the default profile
+```
+
+Or manually:
+
+```bash
 hf download syvai/Qwen3.8-27B-DFlash2-W4A16 --local-dir models-dflash-w4a16   # once, ~1.2 GB
 docker compose -f docker-compose.yml -f compose.dflash.yml up -d vllm --force-recreate
 docker compose up -d vllm --force-recreate                                    # back to default

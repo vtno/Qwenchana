@@ -7,6 +7,21 @@ ENV_EXAMPLE="$DIR/litellm/.env.example"
 MODEL_DIR="$DIR/models"
 MODEL_ID="RedHatAI/Qwen3.8-27B-INT4"
 MODEL_REV="2fb0debc365fb6c1683d7d3ad7722470919627a8"
+DRAFTER_DIR="$DIR/models-dflash-w4a16"
+DRAFTER_ID="syvai/Qwen3.8-27B-DFlash2-W4A16"
+
+# ---------- args ----------
+# --dflash anywhere on the line: start the stack with the speculative-decoding
+# profile (compose.dflash.yml; 128k ctx, ~+40% c1 decode — see bench/I_dflash/).
+DFLASH=0
+ARGS=()
+for a in "$@"; do
+  case "$a" in
+    --dflash) DFLASH=1 ;;
+    *) ARGS+=("$a") ;;
+  esac
+done
+set -- ${ARGS[@]+"${ARGS[@]}"}
 
 # ---------- helpers ----------
 die()  { printf "\033[31mError: %s\033[0m\n" "$1" >&2; exit 1; }
@@ -86,7 +101,9 @@ usage() {
 Qwenchana - turnkey Qwen3.8-27B serving
 
 Usage:
-  ./qcn [start]           start the serving stack (default)
+  ./qcn [start] [--dflash] start the serving stack (default); --dflash enables
+                          speculative decoding: 128k ctx, ~+40% single-stream
+                          decode (compose.dflash.yml; revert with plain ./qcn)
   ./qcn install opencode  merge the qwenchana provider into your global
                                  opencode config (~/.config/opencode/opencode.json)
   ./qcn run claude         run Claude Code against the gateway (no config
@@ -148,6 +165,31 @@ start_stack() {
     fi
   fi
 
+  # ---------- 1b. dflash drafter ----------
+  DFLASH_COMPOSE=()
+  if [ "$DFLASH" = 1 ]; then
+    if [ -f "$DRAFTER_DIR/model.safetensors" ]; then
+      ok "DFlash2 drafter already present at $DRAFTER_DIR"
+    else
+      info "DFlash2 drafter (~1.2 GB) not found at $DRAFTER_DIR"
+      read -rp "Download now? [Y/n] " yn
+      yn="${yn:-Y}"
+      if [[ ! "$yn" =~ ^[Nn]$ ]]; then
+        if ! command -v hf >/dev/null 2>&1; then
+          info "Installing huggingface_hub CLI..."
+          pip install -U "huggingface_hub[cli]"
+        fi
+        info "Downloading $DRAFTER_ID..."
+        hf download "$DRAFTER_ID" --local-dir "$DRAFTER_DIR"
+        ok "Drafter downloaded."
+      else
+        die "Cannot start --dflash without the drafter. Run manually:
+  hf download $DRAFTER_ID --local-dir $DRAFTER_DIR"
+      fi
+    fi
+    DFLASH_COMPOSE=(-f compose.dflash.yml)
+  fi
+
   # ---------- 2. env ----------
   if [ ! -f "$ENV" ]; then
     info "Creating litellm/.env from template..."
@@ -181,9 +223,14 @@ start_stack() {
   fi
 
   # ---------- 3. start stack ----------
-  info "Starting stack (docker compose up -d --build)..."
   cd "$DIR"
-  docker compose up -d --build
+  if [ "$DFLASH" = 1 ]; then
+    info "Starting stack in dflash profile (speculative decoding, 128k ctx)..."
+    docker compose -f docker-compose.yml -f compose.dflash.yml up -d --build
+  else
+    info "Starting stack (docker compose up -d --build)..."
+    docker compose up -d --build
+  fi
 
   # ---------- 4. wait for vllm ----------
   info "Waiting for vllm to become healthy (typically 4-8 min; up to ~20 min on a flaky boot)..."
@@ -219,6 +266,13 @@ start_stack() {
   echo " Qwenchana is running!"
   echo "=========================================="
   echo ""
+  if [ "$DFLASH" = 1 ]; then
+    echo "  Profile:                      dflash (spec decode, 128k ctx, ~107 t/s)"
+    echo "                                revert to default: ./qcn"
+  else
+    echo "  Profile:                      default (262k ctx, ~76 t/s)"
+    echo "                                fast mode: ./qcn --dflash"
+  fi
   echo "  vLLM API (direct, no auth):  http://127.0.0.1:8000/v1"
   echo "  Gateway (auth + rate limits): http://localhost:4000/v1"
   echo "  Admin UI:                     http://localhost:4000/ui"
