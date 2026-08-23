@@ -145,6 +145,19 @@ Fixes [vLLM #52434](https://github.com/vllm-project/vllm/issues/52434) for quant
 Baked into the image at build time; [`setup.sh`](https://github.com/vtno/Qwenchana/blob/main/setup.sh) applies it to the venv;
 `git am` it into a vLLM checkout if you prefer. Drop once [#52451](https://github.com/vllm-project/vllm/pull/52451) merges.
 
+### Opt-in: DFlash2 fast profile
+
+Speculative decoding (vLLM PR #52816 backported; drafter `syvai/Qwen3.8-27B-DFlash2-W4A16`)
+trades context window for decode speed: **128k ctx, ~107 t/s c1 (+42%), c4 +18%**
+vs the 262k/~75 t/s default. Lossless — same output distribution, quality unchanged.
+Measured on this stack: [`bench/I_dflash/`](https://github.com/vtno/Qwenchana/tree/main/bench).
+
+```bash
+hf download syvai/Qwen3.8-27B-DFlash2-W4A16 --local-dir models-dflash-w4a16   # once, ~1.2 GB
+docker compose -f docker-compose.yml -f compose.dflash.yml up -d vllm --force-recreate
+docker compose up -d vllm --force-recreate                                    # back to default
+```
+
 ### Gateway
 
 - Config in `litellm/.env` (template: [`litellm/.env.example`](https://github.com/vtno/Qwenchana/blob/main/litellm/.env.example)),

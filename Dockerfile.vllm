@@ -2,7 +2,9 @@
 #
 # The official base image already ships vLLM v0.27.1, torch cu13, CUDA 13
 # and ninja (needed by the humming JIT), so we only layer the local humming
-# patch (vLLM issue #52434) and the NVFP4/Marlin env vars.
+# patch (vLLM issue #52434) and the DFlash2 spec-decode backport (vLLM PR
+# #52816; the drafter is only active with --speculative-config) plus the
+# NVFP4/Marlin env vars.
 #
 # Build from the repo root (docker build -f Dockerfile.vllm .) or via the
 # `vllm` service in litellm/docker-compose.yml. Weights are NOT baked in:
@@ -15,6 +17,7 @@ ENV VLLM_NVFP4_GEMM_BACKEND=marlin \
     HF_HUB_OFFLINE=1
 
 COPY patches/vllm-0.27.1-humming-utils-52434.patch /tmp/humming.patch
+COPY patches/vllm-0.27.1-dflash2-52816-backport.patch /tmp/dflash2.patch
 
 # cd instead of `git apply --directory`: absolute prefixes are rejected as
 # "invalid path" by git 2.34.
@@ -24,4 +27,7 @@ RUN SP=$(python3 -c 'import site; print(site.getsitepackages()[0])') \
     && cd "$SP" \
     && git apply --check /tmp/humming.patch \
     && git apply /tmp/humming.patch \
-    && rm /tmp/humming.patch
+    && cd vllm \
+    && git apply --check /tmp/dflash2.patch \
+    && git apply /tmp/dflash2.patch \
+    && rm /tmp/humming.patch /tmp/dflash2.patch

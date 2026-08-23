@@ -53,7 +53,14 @@
       - c4/c8/c16 gen total: 71.1/71.2/71.6 vs 74.2/72.7/72.3 (-1..-4%, ~flat); peak/req slightly up
       - CONFIRMED: TTFR +21..+30% at c4-c16 (16.2->21.1s @ c8) at identical prefill t/s,
         reproducible (bench_conc_rerun.md); c1 unaffected (3.4 vs 3.5s); mechanism unexplained
-      - OPEN: accuracy pass (gsm8k/mt-bench) before adopting as documented default
+      - OPEN: accuracy pass (gsm8k/mt-bench) before adopting as documented default -> DONE same day:
+        gsm8k 0.5625 vs 0.5781 (noise), humaneval 0.7344 vs 0.6875 (+4.7pt) - no degradation, ADOPTED
+        (label qwen3.8-27b-w4a16; quality A/B in H_w4a16_autoround/, incl humaneval harness fixes)
+- [x] I: DFlash2 spec decode (vLLM PR #52816 backport onto 0.27.1) -> REJECTED (I_dflash/)
+      - c1 53.7 vs 75.5 (-29%), c8/c16 -10..11%: 8-token verify ~3x step cost on Marlin+PIECEWISE,
+        acceptance only 2.23 tok/step here vs ~3.1-3.3 on syv-ai's tuned single-GPU stack;
+      - needed: fp8 KV + capture cap <=64 + 192k ctx + util 0.88 to fit drafter on 24 GB cards
+      - patch kept baked in image (inert without --speculative-config); retry notes in I_dflash/README.md
 
 ## Final config (baked into serve.sh, live since 2026-08-19 ~21:45)
   --tensor-parallel-size 2 --max-model-len 262144 --reasoning-parser qwen3

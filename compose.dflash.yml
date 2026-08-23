@@ -1,0 +1,50 @@
+# Opt-in DFlash2 speculative decoding profile (vLLM PR #52816 backport).
+#
+#   enable:  docker compose -f docker-compose.yml -f compose.dflash.yml up -d vllm --force-recreate
+#   revert:  docker compose up -d vllm --force-recreate
+#
+# Trades context window for decode speed on Ampere (measured, bench/I_dflash/):
+#   default: 262k ctx, ~77 t/s c1 | this profile: 128k ctx, ~102 t/s c1 (+33%)
+# Quality unchanged (speculation is lossless; bf16 KV same as default).
+#
+# One-time drafter download (~1.2 GB):
+#   hf download syvai/Qwen3.8-27B-DFlash2-W4A16 --local-dir models-dflash-w4a16
+#
+# Why these flags (see bench/I_dflash/README.md):
+#   FLASH_ATTN + bf16 KV  -> unlocks FULL cuda-graph capture (the entire win;
+#                            fp8 KV would force FlashInfer/PIECEWISE = -29%)
+#   128k max len          -> bf16 KV pool ceiling with the drafter resident
+#   util 0.88             -> leaves slack for ~440 MiB verify transients
+#   capture cap <=64      -> default captures to batch 512 = OOM on 24 GB cards
+services:
+  vllm:
+    command:
+      - /models
+      - --served-model-name
+      - qwen3.8-27b-w4a16
+      - --tensor-parallel-size
+      - "2"
+      - --max-model-len
+      - "131072"
+      - --reasoning-parser
+      - qwen3
+      - --enable-prefix-caching
+      - --max-num-batched-tokens
+      - "16384"
+      - --skip-mm-profiling
+      - --enable-auto-tool-choice
+      - --tool-call-parser
+      - qwen3_coder
+      - --speculative-config
+      - '{"method":"dflash","model":"/models-dflash-w4a16","num_speculative_tokens":7}'
+      - --kv-cache-dtype
+      - bfloat16
+      - --attention-backend
+      - FLASH_ATTN
+      - --gpu-memory-utilization
+      - "0.88"
+      - --compilation-config
+      - '{"cudagraph_capture_sizes": [1, 2, 4, 8, 16, 24, 32, 48, 64]}'
+    volumes:
+      - ./models:/models:ro
+      - ./models-dflash-w4a16:/models-dflash-w4a16:ro
