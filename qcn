@@ -30,10 +30,50 @@ ok()   { printf "\033[32m    %s\033[0m\n" "$1"; }
 
 random_hex() { openssl rand -hex 16 2>/dev/null || head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n'; }
 
+default_shell_profile() {
+  if [ "${SHELL##*/}" = zsh ]; then
+    echo "${ZDOTDIR:-$HOME}/.zshrc"
+  else
+    echo "$HOME/.bashrc"
+  fi
+}
+
+profile_has_var() {
+  local profile=$1 name=$2
+  [ -f "$profile" ] && grep -qE '(^|[[:space:]])(export[[:space:]]+)?'"$name"'=' "$profile"
+}
+
+persist_litellm_env_to_profile() {
+  [ -t 0 ] || return 0
+  [ -n "${CRED_BASE:-}" ] && [ -n "${CRED_KEY:-}" ] || return 0
+  local PROFILE PROFILE_INPUT default_rc have_base=false have_key=false
+  default_rc="$(default_shell_profile)"
+  printf "  Shell profile to write LITELLM_* into [%s]: " "$default_rc" >&2
+  read -r PROFILE_INPUT || true
+  PROFILE="${PROFILE_INPUT:-$default_rc}"
+  PROFILE="${PROFILE/#\~/$HOME}"
+  if profile_has_var "$PROFILE" LITELLM_BASE_URL; then have_base=true; fi
+  if profile_has_var "$PROFILE" LITELLM_API_KEY; then have_key=true; fi
+  if [ "$have_base" = true ] && [ "$have_key" = true ]; then
+    ok "LITELLM_BASE_URL and LITELLM_API_KEY already set in $PROFILE"
+    return 0
+  fi
+  mkdir -p "$(dirname "$PROFILE")"
+  touch "$PROFILE"
+  {
+    echo ""
+    echo "# Qwenchana gateway (added by qcn)"
+    [ "$have_base" = true ] || printf 'export LITELLM_BASE_URL="%s"\n' "$CRED_BASE"
+    [ "$have_key" = true ] || printf 'export LITELLM_API_KEY="%s"\n' "$CRED_KEY"
+  } >> "$PROFILE"
+  ok "Wrote missing LITELLM_* to $PROFILE."
+  export LITELLM_BASE_URL="$CRED_BASE" LITELLM_API_KEY="$CRED_KEY"
+}
+
 resolve_credentials() {
   CRED_BASE="${LITELLM_BASE_URL:-}"   # no default: always ask when unset
   # Callers use CRED_BASE / CRED_KEY after this returns — keep them global.
-  local CRED_BASE_INPUT CRED_KEY_INPUT yn PROFILE PROFILE_INPUT
+  local CRED_BASE_INPUT CRED_KEY_INPUT yn
   if [ -n "${LITELLM_API_KEY:-}" ]; then
     CRED_KEY="$LITELLM_API_KEY"
   elif [ -f "$ENV" ]; then
@@ -57,31 +97,7 @@ resolve_credentials() {
     printf "  Save to shell profile so clients pick it up? [y/N] " >&2
     read -r yn || true
     if [[ "${yn:-n}" =~ ^[Yy]$ ]]; then
-      printf "  RC file to append to [~/.bashrc]: " >&2
-      read -r PROFILE_INPUT || true
-      PROFILE="${PROFILE_INPUT:-$HOME/.bashrc}"
-      PROFILE="${PROFILE/#\~/$HOME}"
-      # If the profile already sets our vars, ask before re-appending.
-      if [ -f "$PROFILE" ] && grep -q "LITELLM_BASE_URL=" "$PROFILE" 2>/dev/null; then
-        printf "  %s already sets LITELLM_BASE_URL. Append new values? [y/N] " "$PROFILE" >&2
-        read -r yn || true
-        if [[ "${yn:-n}" =~ ^[Yy]$ ]]; then
-          SAVED=true
-        else
-          ok "Skipped — no profile changes."
-        fi
-      else
-        SAVED=true
-      fi
-      if [ "${SAVED:-false}" = "true" ]; then
-        printf '\n# Qwenchana gateway (added by qcn)\nexport LITELLM_BASE_URL=%s\nexport LITELLM_API_KEY=%s\n' \
-          "\"$CRED_BASE\"" "\"$CRED_KEY\"" >> "$PROFILE"
-        ok "Saved to $PROFILE."
-        printf "  Reload it now for this shell's children? [y/N] " >&2
-        read -r yn || true
-        [[ "${yn:-n}" =~ ^[Yy]$ ]] && export LITELLM_BASE_URL="$CRED_BASE" LITELLM_API_KEY="$CRED_KEY"
-        ok "New shells get it automatically (source $PROFILE applies it to this one)."
-      fi
+      persist_litellm_env_to_profile
     fi
   fi
   [ -n "${CRED_KEY:-}" ] || die "no API key: set LITELLM_API_KEY or create litellm/.env first (run ./qcn to set up the stack)"
@@ -293,10 +309,8 @@ install_opencode() {
   gateway_check
   command -v python3 >/dev/null || die "python3 is required for the opencode config merge"
   info "Merging qwenchana provider into ~/.config/opencode/opencode.json (extends, does not override)..."
-  QM_BASE="$CRED_BASE" QM_KEY="$CRED_KEY" QM_SRC="$DIR/assets/opencode.json" python3 <<'PY'
+  QM_SRC="$DIR/assets/opencode.json" python3 <<'PY'
 import json, os, shutil
-base = os.environ["QM_BASE"].rstrip("/")
-key  = os.environ["QM_KEY"]
 cfg_path = os.path.expanduser("~/.config/opencode/opencode.json")
 
 src = json.load(open(os.environ["QM_SRC"]))
@@ -309,10 +323,6 @@ cfg.setdefault("$schema", "https://opencode.ai/config.json")
 prev_model = cfg.get("model")
 
 prov = json.loads(json.dumps(src["provider"]["litellm"]))
-prov["options"]["baseURL"] = (
-    prov["options"].get("baseURL", "").replace("{env:LITELLM_BASE_URL}", base) or base + "/v1"
-)
-prov["options"]["apiKey"] = key
 cfg.setdefault("provider", {})["litellm"] = prov
 cfg["model"] = src.get("model", "litellm/qwen3.8-27b")
 
@@ -323,7 +333,8 @@ with open(cfg_path, "w") as f:
 
 print(f"    model: {prev_model or '(none)'} -> {cfg['model']}")
 PY
-  ok "opencode configured (global config). Quit and restart opencode to pick it up."
+  ok "opencode configured (global config; apiKey/baseURL via {env:LITELLM_*}). Quit and restart opencode to pick it up."
+  persist_litellm_env_to_profile
   [ -f "$HOME/.config/opencode/opencode.json.bak" ] && ok "previous config backed up to opencode.json.bak"
 }
 

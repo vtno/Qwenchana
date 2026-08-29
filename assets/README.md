@@ -11,7 +11,8 @@ From the repo root:
 ```
 
 - `install opencode`: your existing config is extended (other providers/settings
-  kept) and backed up to `opencode.json.bak`. Restart opencode to pick it up.
+  kept) and backed up to `opencode.json.bak`. Provider `apiKey` / `baseURL` stay
+  as `{env:LITELLM_*}` — no secrets are written. Restart opencode to pick it up.
 - `run` launches the client in a configured shell and changes nothing
   (same effect as the manual methods below).
 - All read the key from `LITELLM_API_KEY` if set, otherwise
