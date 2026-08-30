@@ -67,6 +67,7 @@ everywhere (`<repo>` = wherever you cloned this repo; the file:
 - `ANTHROPIC_MODEL` / `ANTHROPIC_SMALL_FAST_MODEL` → `qwen3.8-27b-ant`
   (the gateway's Anthropic-passthrough entry, routed to vLLM's native
   `/v1/messages`; override by pre-setting `ANTHROPIC_MODEL`)
+- `CLAUDE_CODE_AUTO_COMPACT_WINDOW=262144` (matches vLLM 256k context)
 - `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1`
 
 Verify with `claude` → `/status`: the `Anthropic base URL` line should show
