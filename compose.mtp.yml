@@ -1,0 +1,36 @@
+# Optional stock MTP=1 profile (no DFlash2 drafter; faster on pure prose,
+# 262k BF16 KV or 491k FP8 KV).
+#
+#   enable:  docker compose -f docker-compose.yml -f compose.mtp.yml up -d vllm --force-recreate
+#   revert:  docker compose up -d vllm --force-recreate
+services:
+  vllm:
+    command:
+      - /models/model
+      - --served-model-name
+      - qwen4-35b-a3b-w4a16
+      - --trust-remote-code
+      - --tensor-parallel-size
+      - "2"
+      - --disable-custom-all-reduce
+      - --engram-config.disk_offload
+      - "true"
+      - --max-model-len
+      - "491520"
+      - --gpu-memory-utilization
+      - "0.94"
+      - --limit-mm-per-prompt
+      - '{"image":4,"video":0}'
+      - --enable-auto-tool-choice
+      - --tool-call-parser
+      - qwen4
+      - --reasoning-parser
+      - qwen4
+      - --kv-cache-dtype
+      - fp8
+      - --speculative-config
+      - '{"method":"mtp","num_speculative_tokens":1,"index_share_for_mtp_iteration":true}'
+    volumes:
+      - ./models-qwen4-w4a16:/models/model:ro
+      - vllm_cache:/root/.cache
+      - vllm_triton:/root/.triton

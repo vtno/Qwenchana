@@ -1,36 +1,23 @@
-# vLLM serving image for Qwen3.8-27B-NVFP4 (2x RTX 3090).
+# vLLM serving image for Qwen4-35B-A3B W4A16-FP8PLE + DFlash2 (2x RTX 3090).
 #
-# The official base image already ships vLLM v0.27.1, torch cu13, CUDA 13
-# and ninja (needed by the humming JIT), so we only layer the local humming
-# patch (vLLM issue #52434) and the DFlash2 spec-decode backport (vLLM PR
-# #52816; the drafter is only active with --speculative-config) plus the
-# NVFP4/Marlin env vars.
-#
-# Build from the repo root (docker build -f Dockerfile.vllm .) or via the
-# `vllm` service in litellm/docker-compose.yml. Weights are NOT baked in:
-# mount ./models at /models (see compose).
-# vllm/vllm-openai:v0.27.1, pinned by digest:
-FROM vllm/vllm-openai@sha256:0a51ea5b4ae2dc5d81890e5173f54203d2a3ae0cfffe51b8fd2afd4391bfd967
+# Base image: vllm/vllm-openai:qwen4 (pinned by digest; vLLM commit f247de72).
+# Layers the 2-file Qwen4 DFlash2 hidden-state taps patch so RadixArk's
+# Qwen4-35B-A3B-Dflash2 drafter works out of the box (Tier 4: DFlash2 + FP8 KV,
+# 491,520 context). Weights are NOT baked in: mount ./models-qwen4-w4a16 at
+# /models/model and ./models-qwen4-dflash2 at /models/qwen4-dflash2.
+FROM vllm/vllm-openai@sha256:63a160daa7b2c7eac713d2097c6d84d52d4ccf9a935788acdd610a563d39d286
 
-ENV VLLM_NVFP4_GEMM_BACKEND=marlin \
-    VLLM_TEST_FORCE_FP8_MARLIN=1 \
+# Python frontend is required for vLLM's native Anthropic /v1/messages endpoint
+# (used by Claude Code via the -ant LiteLLM route); the Rust frontend returns 501.
+ENV VLLM_USE_RUST_FRONTEND=0 \
     HF_HUB_OFFLINE=1
 
-COPY patches/vllm-0.27.1-humming-utils-52434.patch /tmp/humming.patch
-COPY patches/vllm-0.27.1-dflash2-52816-backport.patch /tmp/dflash2.patch
-COPY patches/vllm-0.27.1-anthropic-effort-map.patch /tmp/anthropic-effort.patch
+COPY patches/qwen4-dflash2-taps.patch /tmp/qwen4-dflash2-taps.patch
 
-# cd instead of `git apply --directory`: absolute prefixes are rejected as
-# "invalid path" by git 2.34.
 RUN SP=$(python3 -c 'import site; print(site.getsitepackages()[0])') \
-    && (command -v git >/dev/null 2>&1 \
-        || (apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*)) \
+    && (command -v patch >/dev/null 2>&1 \
+        || (apt-get update && apt-get install -y --no-install-recommends patch && rm -rf /var/lib/apt/lists/*)) \
     && cd "$SP" \
-    && git apply --check /tmp/humming.patch \
-    && git apply /tmp/humming.patch \
-    && cd vllm \
-    && git apply --check /tmp/dflash2.patch \
-    && git apply /tmp/dflash2.patch \
-    && git apply --check /tmp/anthropic-effort.patch \
-    && git apply /tmp/anthropic-effort.patch \
-    && rm /tmp/humming.patch /tmp/dflash2.patch /tmp/anthropic-effort.patch
+    && patch -p1 --fuzz=0 --dry-run < /tmp/qwen4-dflash2-taps.patch \
+    && patch -p1 --fuzz=0 < /tmp/qwen4-dflash2-taps.patch \
+    && rm /tmp/qwen4-dflash2-taps.patch

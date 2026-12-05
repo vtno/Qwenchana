@@ -38,3 +38,5 @@ litellm/config.yaml
 boot_retry.sh
 boot_attempt_*.log
 models-dflash-w4a16/
+models-qwen4-w4a16/
+models-qwen4-dflash2/

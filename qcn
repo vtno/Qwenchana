@@ -4,20 +4,19 @@ set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENV="$DIR/litellm/.env"
 ENV_EXAMPLE="$DIR/litellm/.env.example"
-MODEL_DIR="$DIR/models"
-MODEL_ID="RedHatAI/Qwen3.8-27B-INT4"
-MODEL_REV="2fb0debc365fb6c1683d7d3ad7722470919627a8"
-DRAFTER_DIR="$DIR/models-dflash-w4a16"
-DRAFTER_ID="syvai/Qwen3.8-27B-DFlash2-W4A16"
+MODEL_DIR="$DIR/models-qwen4-w4a16"
+MODEL_ID="Tech2wild/Qwen4-35B-A3B-W4A16-FP8PLE"
+DRAFTER_DIR="$DIR/models-qwen4-dflash2"
+DRAFTER_ID="RadixArk/Qwen4-35B-A3B-Dflash2"
 
 # ---------- args ----------
-# --dflash anywhere on the line: start the stack with the speculative-decoding
-# profile (compose.dflash.yml; 128k ctx, ~+40% c1 decode — see bench/I_dflash/).
-DFLASH=0
+# --mtp anywhere on the line: start the stack with Qwen4's built-in MTP=1 head
+# instead of the default Tier 4 DFlash2 + FP8 KV profile (compose.mtp.yml).
+USE_MTP=0
 ARGS=()
 for a in "$@"; do
   case "$a" in
-    --dflash) DFLASH=1 ;;
+    --mtp) USE_MTP=1 ;;
     *) ARGS+=("$a") ;;
   esac
 done
@@ -114,12 +113,12 @@ gateway_check() {
 
 usage() {
   cat <<'EOF'
-Qwenchana - turnkey Qwen3.8-27B serving
+Qwenchana - turnkey Qwen4-35B-A3B serving (Tier 4: DFlash2 + FP8 KV, 491k ctx)
 
 Usage:
-  ./qcn [start] [--dflash] start the serving stack (default); --dflash enables
-                          speculative decoding: 128k ctx, ~+40% single-stream
-                          decode (compose.dflash.yml; revert with plain ./qcn)
+  ./qcn [start] [--mtp]   start the serving stack (default: Tier 4 DFlash2 + FP8 KV,
+                          491k ctx); --mtp switches to Qwen4's built-in MTP=1 head
+                          (compose.mtp.yml; revert with plain ./qcn)
   ./qcn install opencode  merge the qwenchana provider into your global
                                  opencode config (~/.config/opencode/opencode.json)
   ./qcn run claude         run Claude Code against the gateway (no config
@@ -161,10 +160,10 @@ start_stack() {
   preflight_checks
 
   # ---------- 1. models ----------
-  if [ -f "$MODEL_DIR/config.json" ]; then
+  if [ -f "$MODEL_DIR/model.safetensors.index.json" ]; then
     ok "Models already present at $MODEL_DIR"
   else
-    info "Model weights (~20 GB) not found at $MODEL_DIR"
+    info "Model weights (~46 GB) not found at $MODEL_DIR"
     read -rp "Download now? (requires huggingface_hub) [Y/n] " yn
     yn="${yn:-Y}"
     if [[ ! "$yn" =~ ^[Nn]$ ]]; then
@@ -172,22 +171,21 @@ start_stack() {
         info "Installing huggingface_hub CLI..."
         pip install -U "huggingface_hub[cli]"
       fi
-      info "Downloading $MODEL_ID (revision ${MODEL_REV:0:8})..."
-      hf download "$MODEL_ID" --revision "$MODEL_REV" --local-dir "$MODEL_DIR"
+      info "Downloading $MODEL_ID..."
+      hf download "$MODEL_ID" --local-dir "$MODEL_DIR"
       ok "Download complete."
     else
       die "Cannot start vLLM without model weights. Run manually:
-  hf download $MODEL_ID --revision $MODEL_REV --local-dir $MODEL_DIR"
+  hf download $MODEL_ID --local-dir $MODEL_DIR"
     fi
   fi
 
-  # ---------- 1b. dflash drafter ----------
-  DFLASH_COMPOSE=()
-  if [ "$DFLASH" = 1 ]; then
-    if [ -f "$DRAFTER_DIR/model.safetensors" ]; then
+  # ---------- 1b. dflash2 drafter (required for default Tier 4) ----------
+  if [ "$USE_MTP" = 0 ]; then
+    if [ -f "$DRAFTER_DIR/config.json" ]; then
       ok "DFlash2 drafter already present at $DRAFTER_DIR"
     else
-      info "DFlash2 drafter (~1.2 GB) not found at $DRAFTER_DIR"
+      info "DFlash2 drafter (~0.8 GB) not found at $DRAFTER_DIR"
       read -rp "Download now? [Y/n] " yn
       yn="${yn:-Y}"
       if [[ ! "$yn" =~ ^[Nn]$ ]]; then
@@ -199,11 +197,10 @@ start_stack() {
         hf download "$DRAFTER_ID" --local-dir "$DRAFTER_DIR"
         ok "Drafter downloaded."
       else
-        die "Cannot start --dflash without the drafter. Run manually:
+        die "Cannot start Tier 4 without the DFlash2 drafter. Run manually:
   hf download $DRAFTER_ID --local-dir $DRAFTER_DIR"
       fi
     fi
-    DFLASH_COMPOSE=(-f compose.dflash.yml)
   fi
 
   # ---------- 2. env ----------
@@ -240,19 +237,19 @@ start_stack() {
 
   # ---------- 3. start stack ----------
   cd "$DIR"
-  if [ "$DFLASH" = 1 ]; then
-    info "Starting stack in dflash profile (speculative decoding, 128k ctx)..."
-    docker compose -f docker-compose.yml -f compose.dflash.yml up -d --build
+  if [ "$USE_MTP" = 1 ]; then
+    info "Starting stack in MTP=1 profile (FP8 KV, 491k ctx)..."
+    docker compose -f docker-compose.yml -f compose.mtp.yml up -d --build
   else
-    info "Starting stack (docker compose up -d --build)..."
+    info "Starting stack in Tier 4 profile (DFlash2 + FP8 KV, 491k ctx)..."
     docker compose up -d --build
   fi
 
   # ---------- 4. wait for vllm ----------
-  info "Waiting for vllm to become healthy (typically 4-8 min; up to ~20 min on a flaky boot)..."
+  info "Waiting for vllm to become healthy (typically 3-6 min)..."
   HEALTHY=false
   for i in $(seq 1 60); do
-    STATUS=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}n/a{{end}}' qwen38-vllm 2>/dev/null || echo "missing")
+    STATUS=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}n/a{{end}}' qwen4-vllm 2>/dev/null || echo "missing")
     if [ "$STATUS" = "healthy" ]; then
       HEALTHY=true
       break
@@ -270,7 +267,7 @@ start_stack() {
     ok "vllm is healthy!"
   else
     printf "\033[33mWarning: vllm did not become healthy within 20 minutes.\033[0m\n"
-    printf "  Check logs: docker logs qwen38-vllm --tail 20\n"
+    printf "  Check logs: docker logs qwen4-vllm --tail 20\n"
     printf "  The container will keep restarting; try again in a few minutes.\n"
   fi
 
@@ -282,12 +279,12 @@ start_stack() {
   echo " Qwenchana is running!"
   echo "=========================================="
   echo ""
-  if [ "$DFLASH" = 1 ]; then
-    echo "  Profile:                      dflash (spec decode, 128k ctx, ~107 t/s)"
-    echo "                                revert to default: ./qcn"
+  if [ "$USE_MTP" = 1 ]; then
+    echo "  Profile:                      MTP=1 + FP8 KV (491k ctx)"
+    echo "                                revert to Tier 4 DFlash2: ./qcn"
   else
-    echo "  Profile:                      default (262k ctx, ~76 t/s)"
-    echo "                                fast mode: ./qcn --dflash"
+    echo "  Profile:                      Tier 4 (DFlash2 + FP8 KV, 491k ctx)"
+    echo "                                stock MTP=1 mode: ./qcn --mtp"
   fi
   echo "  vLLM API (direct, no auth):  http://127.0.0.1:8000/v1"
   echo "  Gateway (auth + rate limits): http://localhost:4000/v1"
@@ -324,7 +321,7 @@ prev_model = cfg.get("model")
 
 prov = json.loads(json.dumps(src["provider"]["litellm"]))
 cfg.setdefault("provider", {})["litellm"] = prov
-cfg["model"] = src.get("model", "litellm/qwen3.8-27b")
+cfg["model"] = src.get("model", "litellm/qwen4-35b-a3b")
 
 os.makedirs(os.path.dirname(cfg_path), exist_ok=True)
 with open(cfg_path, "w") as f:

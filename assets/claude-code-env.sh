@@ -18,17 +18,17 @@ set -euo pipefail
 
 export ANTHROPIC_BASE_URL="${LITELLM_BASE_URL}"
 export ANTHROPIC_AUTH_TOKEN="${LITELLM_API_KEY}"
-export ANTHROPIC_MODEL="${ANTHROPIC_MODEL:-qwen3.8-27b-ant}"
-export ANTHROPIC_SMALL_FAST_MODEL="${ANTHROPIC_SMALL_FAST_MODEL:-qwen3.8-27b-ant}"
+export ANTHROPIC_MODEL="${ANTHROPIC_MODEL:-qwen4-35b-a3b-ant}"
+export ANTHROPIC_SMALL_FAST_MODEL="${ANTHROPIC_SMALL_FAST_MODEL:-qwen4-35b-a3b-ant}"
 # Map every model CLASS (opus/sonnet/haiku/fable) onto the backend so
 # class-based resolution - including the auto-mode permission classifier,
 # which probes "Sonnet 5" - stays on this gateway instead of falling back
 # to Anthropic defaults.
-export ANTHROPIC_DEFAULT_OPUS_MODEL="${ANTHROPIC_DEFAULT_OPUS_MODEL:-qwen3.8-27b-ant}"
-export ANTHROPIC_DEFAULT_SONNET_MODEL="${ANTHROPIC_DEFAULT_SONNET_MODEL:-qwen3.8-27b-ant}"
-export ANTHROPIC_DEFAULT_HAIKU_MODEL="${ANTHROPIC_DEFAULT_HAIKU_MODEL:-qwen3.8-27b-ant}"
-export ANTHROPIC_DEFAULT_FABLE_MODEL="${ANTHROPIC_DEFAULT_FABLE_MODEL:-qwen3.8-27b-ant}"
-# Match vLLM --max-model-len / OpenCode context (256k).
-export CLAUDE_CODE_AUTO_COMPACT_WINDOW="${CLAUDE_CODE_AUTO_COMPACT_WINDOW:-262144}"
+export ANTHROPIC_DEFAULT_OPUS_MODEL="${ANTHROPIC_DEFAULT_OPUS_MODEL:-qwen4-35b-a3b-ant}"
+export ANTHROPIC_DEFAULT_SONNET_MODEL="${ANTHROPIC_DEFAULT_SONNET_MODEL:-qwen4-35b-a3b-ant}"
+export ANTHROPIC_DEFAULT_HAIKU_MODEL="${ANTHROPIC_DEFAULT_HAIKU_MODEL:-qwen4-35b-a3b-ant}"
+export ANTHROPIC_DEFAULT_FABLE_MODEL="${ANTHROPIC_DEFAULT_FABLE_MODEL:-qwen4-35b-a3b-ant}"
+# Match vLLM --max-model-len / OpenCode context (491k).
+export CLAUDE_CODE_AUTO_COMPACT_WINDOW="${CLAUDE_CODE_AUTO_COMPACT_WINDOW:-491520}"
 # Suppress pre-release capability fields Claude Code would otherwise send.
 export CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS="${CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS:-1}"

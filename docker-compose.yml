@@ -1,12 +1,11 @@
-# Qwenchana - all-in-one stack: vLLM (model) + LiteLLM gateway + Postgres + Redis.
+# Qwenchana - all-in-one stack: vLLM (Qwen4-35B-A3B Tier 4: DFlash2 + FP8 KV) + LiteLLM gateway + Postgres + Redis.
 # Run from the repo root.
 #
-#   docker compose up -d          -> everything (needs 2 GPUs + nvidia-container-toolkit)
+#   docker compose up -d          -> everything (needs 2x RTX 3090 + nvidia-container-toolkit)
 #   docker compose up -d litellm db redis
 #                               -> gateway only, when vLLM runs on the host instead
-#                                  (./serve.sh); then set VLLM_BASE_URL=http://host.docker.internal:8000/v1 in litellm/.env
 #
-# Stack env (keys, URLs, image pin) lives in litellm/.env (the gateway's config);
+# Stack env (keys, URLs) lives in litellm/.env (the gateway's config);
 # the db password below must match DATABASE_URL in litellm/.env.
 name: qwenchana
 services:
@@ -14,28 +13,52 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.vllm
-    image: qwen38-vllm:v0.27.1
-    container_name: qwen38-vllm
+    image: qwen4-vllm:qwen4-dflash2
+    container_name: qwen4-vllm
+    ipc: host
+    environment:
+      # NVLink P2P between the two RTX 3090s (fastest). Without an NVLink
+      # bridge, replace with NCCL_P2P_DISABLE=1 and NCCL_CUMEM_ENABLE=0.
+      NCCL_P2P_LEVEL: NVL
+      # Python frontend is required for native /v1/messages (Claude Code).
+      VLLM_USE_RUST_FRONTEND: "0"
+      # Allow CUDA 13.2 base image on GeForce driver 580 (CUDA 13.0 API;
+      # minor-version compatible within CUDA 13.x).
+      NVIDIA_DISABLE_REQUIRE: "true"
     entrypoint: ["vllm", "serve"]
     command:
-      - /models
+      - /models/model
       - --served-model-name
-      - qwen3.8-27b-w4a16
+      - qwen4-35b-a3b-w4a16
+      - --trust-remote-code
       - --tensor-parallel-size
       - "2"
+      - --disable-custom-all-reduce
+      - --engram-config.disk_offload
+      - "true"
       - --max-model-len
-      - "262144"
-      - --reasoning-parser
-      - qwen3
-      - --enable-prefix-caching
-      - --max-num-batched-tokens
-      - "16384"
-      - --skip-mm-profiling
+      - "491520"
+      - --gpu-memory-utilization
+      - "0.94"
+      - --limit-mm-per-prompt
+      - '{"image":4,"video":0}'
       - --enable-auto-tool-choice
       - --tool-call-parser
-      - qwen3_coder
+      - qwen4
+      - --reasoning-parser
+      - qwen4
+      - --kv-cache-dtype
+      - fp8
+      - --block-size
+      - "2304"
+      - --speculative-config
+      - '{"method":"dflash","model":"/models/qwen4-dflash2","num_speculative_tokens":7,"kv_cache_dtype":"bfloat16"}'
     volumes:
-      - ./models:/models:ro
+      - ./models-qwen4-w4a16:/models/model:ro
+      # Path MUST contain "dflash": vLLM picks the DFlash speculator by name.
+      - ./models-qwen4-dflash2:/models/qwen4-dflash2:ro
+      - vllm_cache:/root/.cache
+      - vllm_triton:/root/.triton
     # Local-only: vLLM has no auth; the LiteLLM gateway is the auth/limits
     # boundary, so the raw API is bound to 127.0.0.1 instead of 0.0.0.0.
     ports:
@@ -47,9 +70,6 @@ services:
             - driver: nvidia
               count: 2
               capabilities: [gpu]
-    # vLLM's TP2 executor uses a shared-memory ring buffer (/dev/shm).
-    # Docker's default 64 MiB is not enough (needs 160 MiB) and the engine
-    # core dies with "Insufficient space in /dev/shm" on every boot.
     shm_size: 2g
     healthcheck:
       test: ["CMD-SHELL", "python3 -c \"import urllib.request;urllib.request.urlopen('http://localhost:8000/health')\""]
@@ -104,3 +124,5 @@ services:
 volumes:
   pgdata:
   redisdata:
+  vllm_cache:
+  vllm_triton:
