@@ -8,6 +8,8 @@ MODEL_DIR="$DIR/models-qwen4-w4a16"
 MODEL_ID="Tech2wild/Qwen4-35B-A3B-W4A16-FP8PLE"
 DRAFTER_DIR="$DIR/models-qwen4-dflash2"
 DRAFTER_ID="RadixArk/Qwen4-35B-A3B-Dflash2"
+LORA_DIR="$DIR/models-qwen4-lora"
+LORA_ID="LPFchan/Qwen4-35B-A3B-Multilingual-Fix-LoRA"
 
 # ---------- args ----------
 # --mtp anywhere on the line: start the stack with Qwen4's built-in MTP=1 head
@@ -201,6 +203,19 @@ start_stack() {
   hf download $DRAFTER_ID --local-dir $DRAFTER_DIR"
       fi
     fi
+  fi
+
+  # ---------- 1c. multilingual fix LoRA (~14.5 MB) ----------
+  if [ -f "$LORA_DIR/peft/adapter_model.safetensors" ]; then
+    ok "Multilingual fix LoRA already present at $LORA_DIR"
+  else
+    info "Downloading $LORA_ID (peft/, ~14.5 MB)..."
+    if ! command -v hf >/dev/null 2>&1; then
+      info "Installing huggingface_hub CLI..."
+      pip install -U "huggingface_hub[cli]"
+    fi
+    hf download "$LORA_ID" --include "peft/*" --local-dir "$LORA_DIR"
+    ok "Multilingual fix LoRA downloaded."
   fi
 
   # ---------- 2. env ----------

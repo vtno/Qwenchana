@@ -127,7 +127,9 @@ Pinned `vllm/vllm-openai:qwen4` digest (`sha256:63a160da...`, commit `f247de72`)
 --speculative-config '{"method":"dflash","model":"/models/qwen4-dflash2","num_speculative_tokens":7,"kv_cache_dtype":"bfloat16"}'
 ```
 
-- **Local patch:** [`patches/qwen4-dflash2-taps.patch`](patches/qwen4-dflash2-taps.patch) (2-file Qwen4 aux hidden-state taps + `dflash` whitelist, baked into the image at build time by [`Dockerfile.vllm`](Dockerfile.vllm)).
+- **Local patches:**
+  - [`patches/qwen4-dflash2-taps.patch`](patches/qwen4-dflash2-taps.patch) — 2-file Qwen4 aux hidden-state taps + `dflash` whitelist, baked into the image at build time by [`Dockerfile.vllm`](Dockerfile.vllm).
+  - [`patches/qwen4-lm-head-lora.patch`](patches/qwen4-lm-head-lora.patch) — load-time merge of [`LPFchan/Qwen4-35B-A3B-Multilingual-Fix-LoRA`](https://huggingface.co/LPFchan/Qwen4-35B-A3B-Multilingual-Fix-LoRA) (14.5 MB rank-29 BF16 LoRA on `lm_head.weight` eliminating Hanzi/cross-script leakage across 60+ languages with zero runtime overhead and full DFlash2 + CUDA graph compatibility; controlled by `QWEN4_LM_HEAD_LORA`).
 - **Optional stock MTP=1 profile:** `./qcn --mtp` (uses [`compose.mtp.yml`](compose.mtp.yml) — no drafter, slightly faster on pure prose).
 
 ### Gateway

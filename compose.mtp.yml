@@ -32,5 +32,6 @@ services:
       - '{"method":"mtp","num_speculative_tokens":1,"index_share_for_mtp_iteration":true}'
     volumes:
       - ./models-qwen4-w4a16:/models/model:ro
+      - ./models-qwen4-lora:/models/qwen4-lora:ro
       - vllm_cache:/root/.cache
       - vllm_triton:/root/.triton

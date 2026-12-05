@@ -13,6 +13,7 @@ ENV VLLM_USE_RUST_FRONTEND=0 \
     HF_HUB_OFFLINE=1
 
 COPY patches/qwen4-dflash2-taps.patch /tmp/qwen4-dflash2-taps.patch
+COPY patches/qwen4-lm-head-lora.patch /tmp/qwen4-lm-head-lora.patch
 
 RUN SP=$(python3 -c 'import site; print(site.getsitepackages()[0])') \
     && (command -v patch >/dev/null 2>&1 \
@@ -20,4 +21,6 @@ RUN SP=$(python3 -c 'import site; print(site.getsitepackages()[0])') \
     && cd "$SP" \
     && patch -p1 --fuzz=0 --dry-run < /tmp/qwen4-dflash2-taps.patch \
     && patch -p1 --fuzz=0 < /tmp/qwen4-dflash2-taps.patch \
-    && rm /tmp/qwen4-dflash2-taps.patch
+    && patch -p1 --fuzz=0 --dry-run < /tmp/qwen4-lm-head-lora.patch \
+    && patch -p1 --fuzz=0 < /tmp/qwen4-lm-head-lora.patch \
+    && rm /tmp/qwen4-dflash2-taps.patch /tmp/qwen4-lm-head-lora.patch
