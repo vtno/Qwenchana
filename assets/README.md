@@ -1,4 +1,4 @@
-# Harness configs for our LiteLLM gateway (Qwen3.8-27B)
+# Harness configs for our LiteLLM gateway (Qwen4-35B-A3B)
 
 ## Recommended: one-command setup
 
@@ -41,7 +41,7 @@ OPENCODE_CONFIG=assets/opencode.json opencode
 (paths relative to the repo root; or use the absolute path to your clone)
 
 or drop/copy it into your project root as `opencode.json` (project config is
-picked up automatically). It sets the model to `litellm/qwen3.8-27b`.
+picked up automatically). It sets the model to `litellm/qwen4-35b-a3b`.
 
 - `baseURL` = `{env:LITELLM_BASE_URL}/v1`
 - `apiKey`  = `{env:LITELLM_API_KEY}`
@@ -64,10 +64,10 @@ everywhere (`<repo>` = wherever you cloned this repo; the file:
 
 - `ANTHROPIC_BASE_URL`    → `LITELLM_BASE_URL`
 - `ANTHROPIC_AUTH_TOKEN`  → `LITELLM_API_KEY` (sent as `Authorization: Bearer`)
-- `ANTHROPIC_MODEL` / `ANTHROPIC_SMALL_FAST_MODEL` → `qwen3.8-27b-ant`
+- `ANTHROPIC_MODEL` / `ANTHROPIC_SMALL_FAST_MODEL` → `qwen4-35b-a3b-ant`
   (the gateway's Anthropic-passthrough entry, routed to vLLM's native
   `/v1/messages`; override by pre-setting `ANTHROPIC_MODEL`)
-- `CLAUDE_CODE_AUTO_COMPACT_WINDOW=262144` (matches vLLM 256k context)
+- `CLAUDE_CODE_AUTO_COMPACT_WINDOW=491520` (matches vLLM 491k context)
 - `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1`
 
 Verify with `claude` → `/status`: the `Anthropic base URL` line should show

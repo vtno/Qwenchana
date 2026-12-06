@@ -2,27 +2,27 @@
   "$schema": "https://opencode.ai/config.json",
   "provider": {
     "litellm": {
-      "name": "LiteLLM (Qwen3.8 27B)",
+      "name": "LiteLLM (Qwen4 35B-A3B)",
       "npm": "@ai-sdk/openai-compatible",
       "options": {
         "baseURL": "{env:LITELLM_BASE_URL}/v1",
         "apiKey": "{env:LITELLM_API_KEY}"
       },
       "models": {
-        "qwen3.8-27b": {
-          "name": "Qwen3.8 27B",
+        "qwen4-35b-a3b": {
+          "name": "Qwen4 35B-A3B",
           "reasoning": true,
           "interleaved": "reasoning_content",
-          "limit": { "context": 262144, "output": 65536 },
+          "limit": { "context": 491520, "output": 65536 },
           "variants": {
             "low": {
               "chat_template_kwargs": {
                 "reasoning_effort": "low"
               }
             },
-            "medium": {
+            "high": {
               "chat_template_kwargs": {
-                "reasoning_effort": "medium"
+                "reasoning_effort": "high"
               }
             },
             "xhigh": {
@@ -35,5 +35,5 @@
       }
     }
   },
-  "model": "litellm/qwen3.8-27b"
+  "model": "litellm/qwen4-35b-a3b"
 }

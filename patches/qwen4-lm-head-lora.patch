@@ -1,0 +1,52 @@
+# Optional load-time merge of a PEFT LoRA targeting `lm_head` (e.g.
+# LPFchan/Qwen4-35B-A3B-Multilingual-Fix-LoRA, rank-29 BF16 on lm_head.weight).
+#
+# When QWEN4_LM_HEAD_LORA points to a PEFT adapter directory (containing
+# adapter_config.json and adapter_model.safetensors), the rank-r delta
+# (lora_B @ lora_A) * (lora_alpha / r) * QWEN4_LM_HEAD_LORA_SCALE is merged
+# into lm_head.weight before ParallelLMHead shards it across TP ranks.
+# Zero runtime overhead, zero disk mutation, full DFlash2 + CUDA graph compat.
+--- a/vllm/models/qwen4_exp/nvidia/model.py
++++ b/vllm/models/qwen4_exp/nvidia/model.py
+@@ -1281,7 +1281,41 @@
+             self._clear_deepstack_input_embeds(inputs_embeds.size(0))
+         return hidden_states
+ 
++    @staticmethod
++    def _apply_lm_head_lora(
++        weights: Iterable[tuple[str, torch.Tensor]],
++    ) -> Iterable[tuple[str, torch.Tensor]]:
++        lora_dir = os.environ.get("QWEN4_LM_HEAD_LORA", "").strip()
++        if not lora_dir:
++            yield from weights
++            return
++        import json
++        from safetensors.torch import load_file
++        from vllm.logger import init_logger
++
++        cfg_path = os.path.join(lora_dir, "adapter_config.json")
++        st_path = os.path.join(lora_dir, "adapter_model.safetensors")
++        with open(cfg_path) as f:
++            cfg = json.load(f)
++        r = float(cfg["r"])
++        alpha = float(cfg.get("lora_alpha", r))
++        extra_scale = float(os.environ.get("QWEN4_LM_HEAD_LORA_SCALE", "1.0"))
++        scale = (alpha / r) * extra_scale
++        tensors = load_file(st_path, device="cpu")
++        lora_a = next(v for k, v in tensors.items() if k.endswith("lora_A.weight"))
++        lora_b = next(v for k, v in tensors.items() if k.endswith("lora_B.weight"))
++        delta = (lora_b.float() @ lora_a.float()) * scale
++        init_logger(__name__).info(
++            "Merging lm_head LoRA from %s (r=%d, alpha=%g, scale=%g)",
++            lora_dir, int(r), alpha, scale,
++        )
++        for name, w in weights:
++            if name == "lm_head.weight":
++                w = (w.float() + delta.to(w.device)).to(w.dtype)
++            yield name, w
++
+     def load_weights(self, weights: Iterable[tuple[str, torch.Tensor]]) -> set[str]:
++        weights = self._apply_lm_head_lora(weights)
+         mapper = self.hf_to_vllm_mapper | WeightsMapper(
+             orig_to_new_substr={"mtp.": None},
+             orig_to_new_prefix={"visual.": None} if self.language_model_only else {},

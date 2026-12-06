@@ -1,0 +1,134 @@
+# Qwen4 + DFlash2 in vLLM: aux hidden-state taps for the Qwen4 target, plus "dflash" in the
+# Qwen4Exp speculative-method whitelist.
+#
+# Applies to vllm/vllm-openai:qwen4
+#   (sha256:63a160daa7b2c7eac713d2097c6d84d52d4ccf9a935788acdd610a563d39d286,
+#    vLLM 0.1.dev26393+gf247de72b), paths relative to the vllm package directory's parent.
+# Use patches/apply_dflash2_patch.sh: it copies the two stock files out of the image,
+# applies this diff with `patch -p1 --fuzz=0`, and checks the sha256 of the results.
+#
+# The files this diff modifies are part of vLLM, Copyright contributors to the vLLM project,
+# licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0).
+# This diff is offered under the same license. Changed lines are tagged "# [t2w-dflash-taps]".
+#
+--- a/vllm/model_executor/models/config.py
++++ b/vllm/model_executor/models/config.py
+@@ -1633,6 +1633,7 @@
+             "mtp",
+             "ngram",
+             "ngram_gpu",
++            "dflash",  # [t2w-dflash-taps]
+         }:
+             raise NotImplementedError(
+                 "Qwen4Exp speculative decoding supports only its native MTP "
+--- a/vllm/models/qwen4_exp/nvidia/model.py
++++ b/vllm/models/qwen4_exp/nvidia/model.py
+@@ -5,6 +5,7 @@
+ from collections.abc import Iterable
+ from itertools import islice
+ 
++import os
+ import torch
+ from torch import nn
+ from transformers import Qwen4ExpConfig, Qwen4ExpTextConfig
+@@ -45,6 +46,10 @@
+     SupportsReplaySSM,
+     _require_is_multimodal,
+ )
++from vllm.model_executor.models.interfaces import (  # [t2w-dflash-taps]
++    EagleModelMixin,
++    SupportsEagle3,
++)
+ from vllm.model_executor.models.qwen3_5 import (
+     Qwen3_5ForConditionalGeneration,
+     Qwen3_5Model,
+@@ -265,6 +270,24 @@
+     return config.indexer_budget // config.indexer_compress_ratio
+ 
+ 
++# [t2w-dflash-taps] DFlash/EAGLE3 aux hidden-state tap
++_T2W_TAP_MODE = os.environ.get("QWEN4_DFLASH_TAP", "mix")
++
++
++def _t2w_aux_tap(
++    block_input: torch.Tensor, hyper_hidden: torch.Tensor, hc_count: int
++) -> torch.Tensor:
++    if _T2W_TAP_MODE == "streams_mean":
++        return (
++            hyper_hidden.unflatten(-1, (hc_count, -1))
++            .float()
++            .mean(dim=-2)
++            .to(block_input.dtype)
++        )
++    # clone: block_input can live in a fused-kernel workspace reused later.
++    return block_input.clone()
++
++
+ class Qwen4ExpDecoderLayer(nn.Module):
+     def __init__(
+         self,
+@@ -374,6 +397,7 @@
+         input_ids: torch.Tensor | None,
+         query_start_loc: torch.Tensor | None,
+         ngram_context: torch.Tensor | None,
++        aux_out: list[torch.Tensor] | None = None,  # [t2w-dflash-taps]
+     ) -> tuple[torch.Tensor, BlockOutput, torch.Tensor]:
+         if prev_block_output is None:
+             assert prev_injection is None
+@@ -407,6 +431,10 @@
+         if self.use_hc_sequence_parallel:
+             # Positions retain the full token axis for both text and MRoPE inputs.
+             block_input = sp_all_gather(block_input)[: positions.shape[-1]]
++        if aux_out is not None:  # [t2w-dflash-taps]
++            aux_out.append(
++                _t2w_aux_tap(block_input, hidden_states, self.config.hc_count)
++            )
+         if self.layer_type == "linear_attention":
+             attn_out = self.linear_attn(hidden_states=block_input)
+         elif self.layer_type in _QSA_LAYER_TYPES:
+@@ -490,7 +518,7 @@
+             moe.experts.update_expert_map()
+ 
+ 
+-class Qwen4ExpModel(nn.Module):
++class Qwen4ExpModel(nn.Module, EagleModelMixin):  # [t2w-dflash-taps]
+     hf_to_vllm_mapper = Qwen3_5Model.hf_to_vllm_mapper | _EXTRA_WEIGHTS_MAPPER
+ 
+     def __init__(self, *, vllm_config: VllmConfig, prefix: str = "") -> None:
+@@ -670,6 +698,7 @@
+                 query_start_loc,
+                 ngram_context,
+             )
++        aux_hidden_states: list[torch.Tensor] = []  # [t2w-dflash-taps]
+         for layer_idx, layer in islice(
+             enumerate(self.layers), self.start_layer, self.end_layer
+         ):
+@@ -689,6 +718,11 @@
+                 input_ids=input_ids,
+                 query_start_loc=query_start_loc,
+                 ngram_context=ngram_context,
++                aux_out=(  # [t2w-dflash-taps]
++                    aux_hidden_states
++                    if layer_idx in self.aux_hidden_state_layers
++                    else None
++                ),
+             )
+             if deepstack_input_embeds is not None and layer_idx < len(
+                 deepstack_input_embeds
+@@ -756,6 +790,8 @@
+             # this tensor is needed by the final mixer regardless).
+             num_tokens = multi_hidden.shape[0]
+             self._mtp_hidden_buffer[:num_tokens].copy_(multi_hidden)
++        if aux_hidden_states:  # [t2w-dflash-taps]
++            return sample_hidden_states, aux_hidden_states
+         return sample_hidden_states
+ 
+     def load_weights(self, weights: Iterable[tuple[str, torch.Tensor]]) -> set[str]:
+@@ -812,6 +848,7 @@
+     Qwen4ExpMixtureOfExperts,
+     IsHybrid,
+     SupportsReplaySSM,
++    SupportsEagle3,  # [t2w-dflash-taps]
+ ):
+     # The QSA indexer is not listed: quant configs read this mapping before the
+     # model is built, and `Qwen4ExpQSAAttention` fuses `indexer.index_qk_proj`
